@@ -1,0 +1,9 @@
+mysql  Ver 8.4.13-0ubuntu0.26.04.1 for Linux on x86_64 ((Ubuntu))
+PHPUnit 11.5.58 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.5.4
+Configuration: /home/runner/work/kantin-cut-agam/kantin-cut-agam/web/phpunit.xml
+
+Time: 00:25.686, Memory: 68.50 MB
+
+OK (396 tests, 1041 assertions)

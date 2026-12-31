@@ -1,0 +1,584 @@
+# Membangun APK di komputer GitHub, mengujinya di HP Android tiruan bersama server Laravel,
+# lalu menerbitkannya di halaman Releases. Hasil uji dan gambarnya disimpan di cabang "catatan".
+name: Bangun APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flutter/**'
+      - 'web/**'
+      - '.github/workflows/apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Bangun APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          # Dikunci supaya hasilnya selalu sama. Versi ini sudah terbukti berhasil.
+          flutter-version: 3.35.7
+          cache: true
+      - name: Lengkapi folder Android
+        run: flutter create --org com.zsf14 --project-name kantin_cut_agam --platforms android .
+      - run: flutter pub get
+      - name: Periksa kode
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../catatan.txt
+      - name: Jalankan tes
+        run: flutter test 2>&1 | tee -a ../catatan.txt
+      - name: Bangun APK
+        run: |
+          flutter build apk --release 2>&1 | tee -a ../catatan.txt
+          mv build/app/outputs/flutter-apk/app-release.apk ../kantin-cut-agam.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            catatan.txt
+            kantin-cut-agam.apk
+
+  web:
+    name: Uji web dengan MySQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pasang Laravel dan jalankan uji
+        env:
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          sudo systemctl start mysql
+          composer install --no-interaction --no-progress
+          cp .env.example .env
+          php artisan key:generate
+          mysql --version | tee ../phpunit.txt
+          php vendor/bin/phpunit --no-progress 2>&1 | tee -a ../phpunit.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: phpunit.txt
+
+  hp:
+    name: Uji di HP tiruan
+    needs: apk
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+      - name: Nyalakan server Laravel
+        working-directory: web
+        run: |
+          sudo systemctl start mysql
+          mysql -h127.0.0.1 -uroot -proot -e 'CREATE DATABASE kantin_kampus'
+          composer install --no-interaction --no-progress --no-dev
+          sed 's/^DB_PASSWORD=.*/DB_PASSWORD=root/' .env.example > .env
+          php artisan key:generate
+          php artisan migrate --seed --force
+          PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --no-reload --host=0.0.0.0 --port=8000 > ../server.txt 2>&1 &
+          sleep 5
+          curl -sf -o /dev/null http://127.0.0.1:8000/masuk
+      - name: Siapkan uji
+        run: |
+          pip install --quiet uiautomator2
+          cat > uji_hp.py <<'AKHIR_UJI'
+          """Memakai APK di HP Android tiruan seperti pengguna, lalu mencocokkan hasilnya dengan database."""
+          import json, os, re, subprocess, sys, time, traceback, urllib.request
+          import xml.etree.ElementTree as ET
+
+          PAKET = 'com.zsf14.kantin_cut_agam'
+          SERVER = 'http://127.0.0.1:8000/api'
+          HASIL = 'hasil-hp'
+          os.makedirs(HASIL, exist_ok=True)
+          catatan, urutan = [], [0]
+
+
+          def adb(*a, biner=False, t=40):
+              r = subprocess.run(['adb', *a], capture_output=True, timeout=t)
+              return r.stdout if biner else r.stdout.decode('utf-8', 'replace')
+
+
+          def sql(q):
+              r = subprocess.run(['mysql', '-h127.0.0.1', '-uroot', '-proot', 'kantin_kampus', '-N', '-B', '-e', q], capture_output=True, text=True)
+              if r.returncode:
+                  raise RuntimeError(r.stderr[-300:])
+              return r.stdout.strip()
+
+
+          def api(jalur, isi=None, token=None):
+              h = {'Accept': 'application/json', 'Content-Type': 'application/json'}
+              if token:
+                  h['Authorization'] = 'Bearer ' + token
+              p = urllib.request.Request(SERVER + jalur, json.dumps(isi).encode() if isi is not None else None, h)
+              return json.load(urllib.request.urlopen(p, timeout=20))
+
+
+          def token(email):
+              return api('/masuk', {'email': email, 'password': 'password'})['token']
+
+
+          try:
+              import uiautomator2
+              hp = uiautomator2.connect()
+              hp.dump_hierarchy()
+          except Exception as e:  # cadangan: alat bawaan Android
+              print('uiautomator2 tidak dipakai:', e)
+              hp = None
+
+
+          def pohon():
+              if hp:
+                  try:
+                      return hp.dump_hierarchy()
+                  except Exception as e:
+                      print('dump:', str(e)[:120])
+              adb('shell', 'uiautomator', 'dump', '/sdcard/u.xml')
+              return adb('shell', 'cat', '/sdcard/u.xml')
+
+
+          def simpul():
+              try:
+                  akar = ET.fromstring(pohon())
+              except ET.ParseError:
+                  return []
+              s = []
+              for n in akar.iter('node'):
+                  k = re.findall(r'\d+', n.get('bounds', ''))
+                  if n.get('package') not in (None, '', PAKET) or len(k) != 4:
+                      continue
+                  x1, y1, x2, y2 = map(int, k)
+                  if x2 - x1 < 4 or y2 - y1 < 4:
+                      continue
+                  tulisan = '\n'.join(t for t in (n.get('text'), n.get('content-desc'), n.get('hint')) if t)
+                  s.append(dict(t=tulisan, x=(x1 + x2) // 2, y=(y1 + y2) // 2, y1=y1, y2=y2, w=x2 - x1, h=y2 - y1,
+                                tekan=n.get('clickable') == 'true', kelas=n.get('class', ''), aktif=n.get('enabled') != 'false'))
+              return s
+
+
+          def ukuran():
+              a = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1]
+              return int(a[0]), int(a[1])
+
+
+          LEBAR, TINGGI = ukuran()
+
+
+          def geser(naik=True):
+              a, b = (int(TINGGI * .68), int(TINGGI * .40)) if naik else (int(TINGGI * .40), int(TINGGI * .68))
+              adb('shell', 'input', 'swipe', str(LEBAR // 2), str(a), str(LEBAR // 2), str(b), '450')
+              time.sleep(.8)
+
+
+          def cari(pola, tekan=False, gulir=False, detik=20, pilih=-1):
+              """Tunggu sampai tulisan yang cocok terlihat. Kalau gulir=True, layar digeser sambil mencari."""
+              batas, n = time.time() + detik, 0
+              while True:
+                  cocok = [s for s in simpul() if re.search(pola, s['t'], re.S) and (s['tekan'] or not tekan)
+                           and TINGGI * .04 < s['y'] < TINGGI * .97]
+                  if cocok:
+                      return cocok[pilih]
+                  if time.time() > batas:
+                      terlihat = ' | '.join(s['t'].replace('\n', '/')[:40] for s in simpul() if s['t'])
+                      raise AssertionError(f'"{pola}" tidak ditemukan. Terlihat: {terlihat[:500]}')
+                  if gulir:
+                      geser(n % 10 < 7)
+                      n += 1
+                  else:
+                      time.sleep(1)
+
+
+          def ketuk(s, jeda=1.0):
+              if isinstance(s, str):
+                  s = cari(s, tekan=True)
+              adb('shell', 'input', 'tap', str(s['x']), str(s['y']))
+              time.sleep(jeda)
+
+
+          def tutup_papan_ketik():
+              if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'):
+                  adb('shell', 'input', 'keyevent', '4')
+                  time.sleep(1)
+
+
+          def ketik(nomor, isi):
+              batas = time.time() + 25
+              while True:
+                  ruas = [s for s in simpul() if s['kelas'].endswith('EditText')]
+                  if len(ruas) > nomor:
+                      break
+                  if time.time() > batas:
+                      raise AssertionError(f'Kotak isian ke-{nomor + 1} tidak ada')
+                  time.sleep(1)
+              ketuk(ruas[nomor], 1)
+              adb('shell', 'input', 'text', isi)
+              time.sleep(.6)
+              tutup_papan_ketik()
+
+
+          def tab(nama):
+              s = [x for x in simpul() if re.search(r'(^|\n)' + nama + r'($|\n)', x['t']) and x['y'] > TINGGI * .85]
+              assert s, f'Tab {nama} tidak ada'
+              ketuk(max(s, key=lambda x: x['y']), 2)
+
+
+          def potret(nama):
+              d = adb('exec-out', 'screencap', '-p', biner=True)
+              open(f'{HASIL}/{nama}.png', 'wb').write(d)
+
+
+          def buka_aplikasi():
+              adb('shell', 'am', 'start', '-W', '-n', PAKET + '/.MainActivity')
+              time.sleep(3)
+
+
+          def tunggu(kerja, harapan, detik=20):
+              batas = time.time() + detik
+              while True:
+                  ada = kerja()
+                  if ada == harapan:
+                      return
+                  assert time.time() < batas, f'Hasilnya {ada!r}, seharusnya {harapan!r}'
+                  time.sleep(1)
+
+
+          def langkah(nama, kerja):
+              urutan[0] += 1
+              kode = f'{urutan[0]:02d}-' + re.sub(r'\W+', '-', nama.lower()).strip('-')
+              mulai = time.time()
+              try:
+                  kerja()
+                  ok, pesan = True, ''
+              except Exception as e:
+                  ok, pesan = False, str(e) or repr(e)
+                  traceback.print_exc()
+                  open(f'{HASIL}/{kode}.xml', 'w').write(pohon())
+              potret(kode)
+              catatan.append(dict(nama=nama, lulus=ok, pesan=pesan, detik=round(time.time() - mulai, 1)))
+              print('LULUS' if ok else 'GAGAL', nama, pesan, flush=True)
+              return ok
+
+
+          def masuk(email):
+              adb('shell', 'am', 'force-stop', PAKET)
+              buka_aplikasi()
+              if not any('Lupa kata sandi' in s['t'] for s in tunggu_isi()):
+                  keluar()
+              ketik(0, email)
+              ketik(1, 'password')
+              ketuk(cari(r'^Masuk$', tekan=True))
+              cari(r'(^|\n)Akun($|\n)', detik=30)
+
+
+          def tunggu_isi():
+              for _ in range(25):
+                  s = simpul()
+                  if sum(bool(x['t']) for x in s) > 2:
+                      return s
+                  time.sleep(1)
+              raise AssertionError('Aplikasi tidak menampilkan apa pun')
+
+
+          def keluar():
+              tab('Akun')
+              ketuk(cari(r'^Keluar$', tekan=True, gulir=True, detik=40), 3)
+              cari(r'Lupa kata sandi', detik=20)
+
+
+          pesanan = {}
+
+
+          def status(i=None):
+              return sql(f"SELECT status FROM pesanan WHERE id={i or pesanan['id']}")
+
+
+          # Antrean contoh ditutup supaya pesanan dari uji ini selalu di urutan pertama.
+          sql("UPDATE pesanan SET status='selesai', status_bayar='lunas' WHERE status IN ('menunggu','diproses','siap')")
+          adb('shell', 'pm', 'grant', PAKET, 'android.permission.POST_NOTIFICATIONS')
+          penjual = token('penjual@kantin.test')
+          citra = token('citra@kantin.test')
+
+
+          def aksi(a, i=None):
+              api(f"/penjual/pesanan/{i or pesanan['id']}", {'aksi': a}, penjual)
+
+
+          def salah_sandi():
+              buka_aplikasi()
+              tunggu_isi()
+              ketik(0, 'mahasiswa@kantin.test')
+              ketik(1, 'salah12345')
+              ketuk(cari(r'^Masuk$', tekan=True), .5)
+              cari('Email atau kata sandi salah', detik=12)
+
+
+          def cari_menu():
+              cari(r'Nasi rendang', gulir=True, detik=30)
+              potret('menu')
+              for _ in range(6):
+                  if any(s['kelas'].endswith('EditText') for s in simpul()):
+                      break
+                  geser(False)
+              ketik(0, 'geprek')
+              cari(r'Ayam geprek', detik=10)
+
+
+          def pilih_menu():
+              baris = cari(r'(^|\n)Ayam geprek', gulir=True)
+              tombol = [s for s in simpul() if s['tekan'] and re.match('Pilih', s['t'])]
+              assert tombol, 'Tombol Pilih tidak ada'
+              ketuk(min(tombol, key=lambda s: abs(s['y'] - baris['y'])), 2)
+              assert cari('Pilih level pedas dulu')['t'], 'Level belum diwajibkan'
+              ketuk(cari(r'^Level 2', gulir=True))
+              ketuk(cari(r'^Keju', gulir=True))
+              ketuk(cari(r'^Telur dadar', gulir=True))
+              cari(r'Masukkan keranjang, Rp21\.000')
+              potret('pilih-level')
+              ketuk(cari(r'^Masukkan keranjang', tekan=True), 2)
+
+
+          def pesan():
+              tab('Keranjang')
+              cari(r'Level 2, Keju, Telur dadar')
+              ketuk(cari('MAKAN20', gulir=True, detik=40))
+              cari(r'Rp16\.800', gulir=True, detik=30)
+              potret('keranjang-promo')
+              ketuk(cari(r'^Kirim pesanan$', tekan=True, gulir=True, detik=40), 3)
+              cari('Nomor antreanmu', detik=20)
+              baris = sql("SELECT p.id,p.total,p.diskon,p.status,p.promo_kode FROM pesanan p JOIN users u ON u.id=p.user_id "
+                          "WHERE u.email='mahasiswa@kantin.test' ORDER BY p.id DESC LIMIT 1").split('\t')
+              pesanan['id'] = int(baris[0])
+              assert baris[1:] == ['16800', '4200', 'menunggu', 'MAKAN20'], baris
+
+
+          def disiapkan():
+              aksi('masak')
+              cari('Pesananmu sedang disiapkan', detik=20)
+
+
+          def notifikasi_siap():
+              adb('shell', 'input', 'keyevent', '3')
+              time.sleep(2)
+              aksi('siap')
+              tunggu(lambda: 'siap diambil' in adb('shell', 'dumpsys', 'notification', '--noredact'), True, 40)
+              adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+              time.sleep(2)
+              potret('notifikasi')
+              adb('shell', 'cmd', 'statusbar', 'collapse')
+              time.sleep(1)
+
+
+          def papan_siap():
+              buka_aplikasi()
+              cari('Siap! Ambil di kantin sekarang', detik=25)
+
+
+          def nilai():
+              aksi('selesai')
+              cari('Bagaimana pesananmu', detik=20)
+              cari(r'^Kirim penilaian$', gulir=True, detik=30)
+              s = simpul()
+              atas = [x for x in s if 'Bagaimana pesananmu' in x['t']][0]
+              bawah = [x for x in s if x['t'] == 'Kirim penilaian'][0]
+              bintang = [x for x in s if x['tekan'] and atas['y1'] <= x['y'] < bawah['y'] and not x['kelas'].endswith('EditText')
+                         and (not x['t'] or 'bintang' in x['t']) and x['w'] < LEBAR * .3]
+              assert len(bintang) == 5, f'Tombol bintang ada {len(bintang)}'
+              ketuk(max(bintang, key=lambda x: x['x']))
+              ketuk(cari(r'^Kirim penilaian$', tekan=True), 2)
+              tunggu(lambda: sql(f"SELECT bintang FROM ulasan WHERE pesanan_id={pesanan['id']}"), '5')
+              cari('Penilaianmu', detik=15)
+
+
+          def riwayat():
+              adb('shell', 'input', 'keyevent', '4')
+              time.sleep(2)
+              tab('Pesanan')
+              cari('Ayam geprek')
+
+
+          def akun_mahasiswa():
+              tab('Akun')
+              cari('Budi Santoso')
+              belanja = int(sql("SELECT SUM(p.total) FROM pesanan p JOIN users u ON u.id=p.user_id WHERE u.email='mahasiswa@kantin.test' AND p.status='selesai'"))
+              cari(re.escape('Rp' + f'{belanja:,}'.replace(',', '.')), gulir=True, detik=25)
+
+
+          def tetap_masuk():
+              adb('shell', 'am', 'force-stop', PAKET)
+              buka_aplikasi()
+              cari('Mau makan apa, Budi', detik=25)
+
+
+          def pesan_api():
+              menu = api('/kios', token=citra)['kios'][0]
+              m = [x for x in menu['menu'] if x['nama'] == 'Es teh manis'][0]
+              return api(f"/kios/{menu['id']}/pesan", {'metode': 'tunai', 'item': [{'kunci': str(m['id']), 'jumlah': 2}]}, citra)['pesanan']
+
+
+          def masuk_penjual():
+              keluar()
+              masuk('penjual@kantin.test')
+              cari('Penjualan hari ini', detik=20)
+
+
+          def bunyi_di_tab_menu():
+              tab('Menu')
+              cari('menu sudah memakai foto asli', detik=20)
+              time.sleep(7)
+              p = pesan_api()
+              pesanan['id'] = p['id']
+              tunggu(lambda: 'Pesanan baru ' + p['antrean'] in adb('shell', 'dumpsys', 'notification', '--noredact'), True, 30)
+
+
+          def layani():
+              tab('Pesanan')
+              ketuk(cari(r'^Mulai siapkan$', tekan=True, gulir=True, detik=30), 2)
+              tunggu(status, 'diproses')
+              ketuk(cari(r'^Tandai siap diambil$', tekan=True, gulir=True, detik=30), 2)
+              tunggu(status, 'siap')
+              ketuk(cari(r'^Sudah dibayar Rp8\.000 dan diambil$', tekan=True, gulir=True, detik=30), 2)
+              tunggu(status, 'selesai')
+
+
+          def tutup_buka():
+              geser(False)
+              s = [x for x in simpul() if x['kelas'].endswith('Switch') or 'Mahasiswa bisa memesan' in x['t']]
+              assert s, 'Sakelar buka tidak ada'
+              ketuk(s[-1], 2)
+              tunggu(lambda: sql('SELECT buka FROM kios ORDER BY id LIMIT 1'), '0')
+              s = [x for x in simpul() if x['kelas'].endswith('Switch') or 'Pesanan baru tidak masuk' in x['t']]
+              ketuk(s[-1], 2)
+              tunggu(lambda: sql('SELECT buka FROM kios ORDER BY id LIMIT 1'), '1')
+
+
+          def laporan():
+              tab('Laporan')
+              cari('Laporan penjualan')
+              cari(r'dari \d+ pesanan selesai', gulir=True)
+
+
+          def tanpa_galat():
+              log = adb('logcat', '-d')
+              open(f'{HASIL}/logcat.txt', 'w').write(log[-400000:])
+              salah = [b for b in log.splitlines() if re.search(r'FATAL EXCEPTION|E flutter|ANR in ' + PAKET, b)]
+              assert not salah, '; '.join(salah[:5])
+
+
+          def rekam():
+              """Android membatasi satu rekaman 3 menit, jadi disambung beberapa bagian."""
+              return subprocess.Popen(['bash', '-c', 'for i in 1 2 3 4 5; do adb shell screenrecord --bit-rate 1500000 --size 720x1600 /sdcard/r$i.mp4; done'],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+          video = rekam()
+          langkah('Kata sandi salah ditolak', salah_sandi)
+          langkah('Mahasiswa masuk', lambda: masuk('mahasiswa@kantin.test'))
+          langkah('Menu tampil dan bisa dicari', cari_menu)
+          langkah('Pilih level dan tambahan', pilih_menu)
+          if langkah('Pakai promo dan kirim pesanan', pesan):
+              langkah('Status berubah menjadi disiapkan', disiapkan)
+              langkah('Notifikasi siap saat aplikasi ditutup', notifikasi_siap)
+              langkah('Papan antrean siap diambil', papan_siap)
+              langkah('Beri nilai lima bintang', nilai)
+              langkah('Riwayat pesanan', riwayat)
+          langkah('Akun dan ringkasan belanja', akun_mahasiswa)
+          langkah('Tetap masuk setelah aplikasi dibuka ulang', tetap_masuk)
+          langkah('Penjual masuk', masuk_penjual)
+          langkah('Pesanan baru berbunyi di tab Menu', bunyi_di_tab_menu)
+          langkah('Penjual melayani sampai diambil', layani)
+          langkah('Tutup dan buka kantin', tutup_buka)
+          langkah('Laporan penjualan', laporan)
+          langkah('Tidak ada galat aplikasi', tanpa_galat)
+
+          video.terminate()
+          adb('shell', 'pkill', '-INT', 'screenrecord')
+          time.sleep(3)
+          for i in range(1, 6):
+              subprocess.run(['adb', 'pull', f'/sdcard/r{i}.mp4', f'{HASIL}/rekaman-{i}.mp4'], capture_output=True)
+
+          lulus = sum(c['lulus'] for c in catatan)
+          baris = ['# Uji aplikasi HP', '', f'{lulus} dari {len(catatan)} langkah lulus.', '', '| Langkah | Hasil | Detik | Keterangan |', '| --- | --- | --- | --- |']
+          baris += [f"| {c['nama']} | {'Lulus' if c['lulus'] else 'Gagal'} | {c['detik']} | {c['pesan'].replace('|', '/')[:300]} |" for c in catatan]
+          open(f'{HASIL}/hasil.md', 'w').write('\n'.join(baris) + '\n')
+          print('\n'.join(baris))
+          sys.exit(0 if lulus == len(catatan) else 1)
+          AKHIR_UJI
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Pakai aplikasinya
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install apk/kantin-cut-agam.apk
+            python3 uji_hp.py > uji.txt 2>&1
+      - if: always()
+        run: |
+          mkdir -p hasil-hp
+          cp uji.txt server.txt web/storage/logs/laravel.log hasil-hp/ 2>/dev/null || true
+          cat hasil-hp/hasil.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hp
+          path: hasil-hp
+
+  terbitkan:
+    name: Terbitkan
+    needs: [apk, web, hp]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: hasil
+      - name: Simpan catatan
+        run: |
+          mkdir /tmp/catatan
+          mv hasil/apk/kantin-cut-agam.apk . || true
+          cp -r hasil/* /tmp/catatan/
+          cd /tmp/catatan
+          git init -q -b catatan
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Hasil uji ${{ github.run_number }}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" catatan
+      - name: Terbitkan APK
+        run: |
+          test -f kantin-cut-agam.apk
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 kantin-cut-agam.apk --clobber
+          else
+            gh release create v1.0.0 kantin-cut-agam.apk --title "Kantin Cut Agam 1.0.0" --notes "Aplikasi Android untuk mahasiswa dan penjual. Server Laravel harus menyala; caranya ada di web/PANDUAN.md."
+          fi

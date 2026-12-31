@@ -19,11 +19,7 @@ Di halaman masuk, tekan alamat server di bagian bawah.
 
 ## Membuat APK tanpa memasang Flutter
 
-Berkas `.github/workflows/apk.yml` di folder utama membangun APK di komputer GitHub.
-
-1. Unggah seluruh proyek ke GitHub dengan klik dua kali `UNGGAH-KE-GITHUB.bat`.
-2. Buka tab Actions, pilih "Bangun APK", tunggu sampai tandanya hijau.
-3. Unduh `kantin-cut-agam-apk` di bagian Artifacts.
+APK terbaru bisa diunduh di halaman Releases repositori ini. GitHub membangunnya lagi setiap kali kode berubah, lewat berkas di folder `.github/workflows`.
 
 Kalau Flutter ada di laptop: `flutter build apk --release`. Hasilnya di `build/app/outputs/flutter-apk/app-release.apk`.
 APK ini memakai kunci uji bawaan Flutter. Untuk Play Store, buat kunci tanda tangan sendiri.

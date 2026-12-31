@@ -6,14 +6,18 @@ import '../tampilan/komponen.dart';
 import '../tampilan/tema.dart';
 
 /// Tampilkan lembar untuk memilih level pedas, tambahan, dan jumlah.
-Future<void> bukaPilihMenu(BuildContext context, Kios kios, Menu menu) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Warna.latar,
-      constraints: const BoxConstraints(maxWidth: 600),
-      builder: (_) => _PilihMenu(kios: kios, menu: menu),
-    );
+Future<void> bukaPilihMenu(BuildContext context, Kios kios, Menu menu) {
+  // Kalau kotak cari masih aktif, papan ketik muncul lagi setelah lembar ini ditutup dan menutupi tab Keranjang.
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Warna.latar,
+    constraints: const BoxConstraints(maxWidth: 600),
+    builder: (_) => _PilihMenu(kios: kios, menu: menu),
+  );
+}
 
 class _PilihMenu extends StatefulWidget {
   final Kios kios;

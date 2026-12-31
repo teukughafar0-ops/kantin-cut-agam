@@ -49,7 +49,9 @@ class BarisMenu extends StatelessWidget {
         ),
       );
 
-  void _lihatFoto(BuildContext context) => showDialog<void>(
+  void _lihatFoto(BuildContext context) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    showDialog<void>(
         context: context,
         builder: (dialog) => Dialog(
           clipBehavior: Clip.antiAlias,
@@ -87,6 +89,7 @@ class BarisMenu extends StatelessWidget {
           ),
         ),
       );
+  }
 
   Widget _keterangan() {
     final stok = menu.stok;

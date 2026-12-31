@@ -31,9 +31,15 @@ Kalau perintah migrate bertanya apakah database `kantin_kampus` mau dibuat, jawa
 
 ## Aplikasi HP
 
-APK dibangun otomatis oleh GitHub. Buka tab Actions, pilih "Bangun APK", lalu unduh di bagian Artifacts. Cara menyambungkannya ke server ada di `flutter/PANDUAN.md`.
+[Unduh APK di halaman Releases](../../releases/latest). APK dibangun otomatis oleh GitHub dengan Flutter 3.35.7.
+
+Aplikasinya butuh server yang menyala. HP dan laptop harus di Wi-Fi yang sama, lalu isi alamat laptop di bagian bawah halaman masuk. Langkahnya ada di `flutter/PANDUAN.md`.
 
 ## Pengujian
+
+Setiap perubahan diuji otomatis di GitHub: 396 kasus uji web dengan MySQL, tes Flutter, dan pemakaian APK di HP Android tiruan yang tersambung ke server Laravel. Hasil dan gambarnya ada di cabang [catatan](../../tree/catatan).
+
+Menjalankan uji web di laptop:
 
 ```
 cd web

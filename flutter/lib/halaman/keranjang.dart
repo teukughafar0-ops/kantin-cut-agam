@@ -112,6 +112,7 @@ class _PesananKiosState extends State<_PesananKios> {
 
   Future<void> _kirim() async {
     if (_sibuk) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _sibuk = true);
     final navigator = Navigator.of(context);
     final idKios = widget.kios.id;

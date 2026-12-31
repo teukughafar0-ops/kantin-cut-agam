@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="vendor/autoload.php" colors="true" cacheDirectory="storage/framework/cache/phpunit">
+    <testsuites>
+        <testsuite name="BlackBox"><directory>tests/BlackBox</directory></testsuite>
+        <testsuite name="WhiteBox"><directory>tests/WhiteBox</directory></testsuite>
+    </testsuites>
+    <source><include><directory>app</directory></include></source>
+    <php>
+        <!-- Database khusus uji. Isinya dihapus setiap kali uji dijalankan. -->
+        <env name="DB_DATABASE" value="kantin_uji" force="true"/>
+        <server name="DB_DATABASE" value="kantin_uji" force="true"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_DEBUG" value="false" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="LOG_CHANNEL" value="null" force="true"/>
+        <env name="MIDTRANS_SERVER_KEY" value="" force="true"/>
+        <env name="MIDTRANS_URL" value="https://midtrans.uji" force="true"/>
+    </php>
+</phpunit>

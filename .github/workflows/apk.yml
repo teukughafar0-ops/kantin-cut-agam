@@ -1,7 +1,9 @@
 # Membangun APK di komputer GitHub, jadi laptop tidak perlu memasang Flutter.
+# Hasilnya diterbitkan di halaman Releases. Catatannya disimpan di cabang "catatan".
 name: Bangun APK
 on:
   push:
+    branches: [main]
     paths:
       - 'flutter/**'
       - '.github/workflows/apk.yml'
@@ -12,70 +14,134 @@ permissions:
 
 jobs:
   apk:
+    name: APK dengan Flutter ${{ matrix.flutter }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.cadangan }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flutter: 3.50.4
+            cadangan: false
+          # Dipakai hanya kalau versi terbaru gagal.
+          - flutter: 3.35.7
+            cadangan: true
     defaults:
       run:
+        shell: bash
         working-directory: flutter
     steps:
-      - uses: actions/checkout@v4
-      # Sekali saja: keluarkan isi folder 1, 2, 3 dan lengkapi file berawalan titik.
-      - name: Rapikan folder
-        working-directory: .
-        run: |
-          [ -d 1 ] || exit 0
-          for d in 1 2 3; do cp -r $d/. . && rm -r $d; done
-          base64 -d <<'AKHIR' | tar xJ
-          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
-          AKHIR
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -qm "Rapikan susunan folder"
-          git push
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: ${{ matrix.flutter }}
           cache: true
       - name: Lengkapi folder Android
-        run: flutter create --org com.zsf14 --project-name kantin_cut_agam --platforms android .
-      - run: flutter pub get
+        run: |
+          flutter create --org com.zsf14 --project-name kantin_cut_agam --platforms android .
+          # Kelas ini hanya dipakai saat menulis pustaka, tidak saat aplikasi berjalan.
+          cat > android/app/proguard-rules.pro <<'ATURAN'
+          -dontwarn com.google.errorprone.annotations.**
+          -dontwarn javax.annotation.**
+          -dontwarn com.google.api.client.**
+          -dontwarn org.joda.time.**
+          ATURAN
+      - name: Ambil paket
+        run: |
+          if [ "${{ matrix.cadangan }}" = false ]; then flutter pub upgrade --major-versions; else flutter pub get; fi
       - name: Periksa kode
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../catatan.txt
       - name: Jalankan tes
-        run: flutter test
+        run: flutter test 2>&1 | tee -a ../catatan.txt
       - name: Bangun APK
-        run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+        run: |
+          flutter build apk --release 2>&1 | tee -a ../catatan.txt
+          mv build/app/outputs/flutter-apk/app-release.apk ../kantin-cut-agam.apk
+      - name: Simpan hasil
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: kantin-cut-agam-apk
-          path: flutter/build/app/outputs/flutter-apk/app-release.apk
+          name: flutter-${{ matrix.flutter }}
+          path: |
+            catatan.txt
+            kantin-cut-agam.apk
+            flutter/pubspec.lock
+
+  coba:
+    name: Buka aplikasinya di emulator
+    needs: apk
+    if: always()
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: hasil
+      - name: Pilih APK
+        run: cp "$(ls hasil/flutter-3.50.4/*.apk hasil/flutter-3.35.7/*.apk 2>/dev/null | head -1)" uji.apk
+      - name: Nyalakan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install uji.apk
+            adb shell am start -W -n com.zsf14.kantin_cut_agam/.MainActivity
+            sleep 25
+            adb exec-out screencap -p > layar.png
+            adb logcat -d -t 400 > emulator.txt
+            adb shell pidof com.zsf14.kantin_cut_agam
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator
+          path: |
+            layar.png
+            emulator.txt
+
+  terbitkan:
+    name: Terbitkan APK
+    needs: [apk, coba]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: hasil
+      - name: Simpan catatan
+        run: |
+          mkdir /tmp/catatan
+          for d in hasil/*/; do
+            n=$(basename "$d"); mkdir "/tmp/catatan/$n"
+            find "$d" -type f ! -name '*.apk' -exec cp {} "/tmp/catatan/$n/" \;
+          done
+          cd /tmp/catatan
+          git init -q -b catatan
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Catatan pembangunan APK ${{ github.run_number }}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" catatan
+      - name: Terbitkan
+        run: |
+          apk=$(ls hasil/flutter-3.50.4/*.apk hasil/flutter-3.35.7/*.apk 2>/dev/null | head -1)
+          test -n "$apk"
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 "$apk" --clobber
+          else
+            gh release create v1.0.0 "$apk" --title "Kantin Cut Agam 1.0.0" --notes "Aplikasi Android untuk mahasiswa dan penjual. Server Laravel harus menyala; caranya ada di web/PANDUAN.md."
+          fi

@@ -1,0 +1,10 @@
+# Untuk hosting yang membuka folder ini langsung (bukan folder public).
+# Semua permintaan dialihkan ke public, jadi .env dan kode tidak bisa dibuka dari internet.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+    Require all denied
+</IfModule>
+Options -Indexes

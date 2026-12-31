@@ -1,0 +1,1 @@
+@if ($data->hasPages())<div class="baris pisah">@if ($data->previousPageUrl())<a href="{{ $data->previousPageUrl() }}">Lebih baru</a>@else<span></span>@endif @if ($data->nextPageUrl())<a href="{{ $data->nextPageUrl() }}">Lebih lama</a>@endif</div>@endif

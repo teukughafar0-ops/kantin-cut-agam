@@ -1,0 +1,1 @@
+<form method="post" action="{{ route('favorit.ubah', $m) }}" data-hati>@csrf<button class="hati" aria-pressed="{{ $ada ? 'true' : 'false' }}" aria-label="Favoritkan {{ $m->nama }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500S3.5 15.5 3.5 9.300A4.6 4.6 0 0 1 12 6.800a4.6 4.6 0 0 1 8.5 2.500c0 6.2-8.5 11.2-8.5 11.200z"/></svg></button></form>

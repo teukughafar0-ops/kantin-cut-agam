@@ -1,0 +1,1 @@
+@if ($jumlah)<span class="nilai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6.2 6.8.8-5 4.7 1.3 6.700L12 17.500l-6 3.4 1.3-6.7-5-4.7 6.8-.8z"/></svg><b>{{ number_format((float) $rating, 1, ',', '.') }}</b> <span class="redup">({{ $jumlah }}<span class="hanya-baca"> penilaian</span>)</span></span>@else<span class="redup">Belum ada penilaian</span>@endif

@@ -1,0 +1,1 @@
+@if (! $m->bisaDipesan())<span class="lampu abu">Habis</span>@elseif ($m->punyaPilihan())<a class="tombol lembut pendek" href="{{ route('pilih', $m) }}">Pilih{{ ($isi[$m->id] ?? 0) ? ' ('.$isi[$m->id].')' : '' }}</a>@else @include('komponen.atur', ['nama' => $m->nama, 'kunci' => (string) $m->id, 'jumlah' => $isi[$m->id] ?? 0, 'langsung' => true])@endif

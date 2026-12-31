@@ -1,0 +1,1 @@
+<span class="bintang" role="img" aria-label="{{ $n }} dari 5 bintang">@for ($i = 1; $i <= 5; $i++)<svg viewBox="0 0 24 24" class="@if ($i <= $n) isi-penuh @endif"><path d="m12 2.5 2.9 6.2 6.8.8-5 4.7 1.3 6.700L12 17.500l-6 3.4 1.3-6.7-5-4.7 6.8-.8z"/></svg>@endfor</span>
